@@ -477,11 +477,7 @@ class MotorComputrabajo:
     def correr(self):
         try:
             with sync_playwright() as p:
-                # Edge nace fuera de la pantalla (headless no sirve: Computrabajo lo bloquea con 403)
-                # y se minimiza enseguida.
-                self.ctx = p.chromium.launch_persistent_context(
-                    str(self.perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
-                    **navegador.kwargs_playwright(["--window-position=-2400,0"]))
+                self.ctx = navegador.lanzar(p, self.perfil_dir, self.plataforma)
                 try:
                     self._correr()
                 finally:

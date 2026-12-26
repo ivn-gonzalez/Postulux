@@ -701,8 +701,7 @@ def guardar(plataforma, urls, inactivas=None):
 def probar(plataforma, url):
     """Abre el link en la web y cuenta los avisos. Sirve para los links pegados a mano: uno mal
     copiado no da error, la web simplemente no trae avisos (o redirige a la portada).
-    Usa un Edge temporal fuera de la pantalla (headless no sirve: las bolsas lo bloquean), sin la
-    sesión del usuario. -> {"ok", "avisos", "resumen", "error"}"""
+    Usa un Chrome temporal (navegador.lanzar: oculto), sin la sesión del usuario. -> {"ok", "avisos", "resumen", "error"}"""
     url, error = validar(plataforma, url)
     if error:
         return {"ok": False, "error": error}
@@ -712,8 +711,7 @@ def probar(plataforma, url):
     perfil = tempfile.mkdtemp(prefix="postula-probar-")
     try:
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(perfil, headless=False,
-                                                       **navegador.kwargs_playwright(["--window-position=-2400,0"]))
+            ctx = navegador.lanzar(p, perfil, plataforma)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 avisos = _contar_avisos(plataforma, page, url)

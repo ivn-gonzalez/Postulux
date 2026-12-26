@@ -5,6 +5,7 @@ Vincular cuenta: iniciás sesión en tu Chrome (con tus contraseñas y Google) y
 al perfil de la bolsa (datos/<bolsa>/perfil_edge/). Chrome graba las cookies en disco cada ~30 s, así
 que vincular() espera hasta que aparezcan.
 """
+import functools
 import re
 import shutil
 import sqlite3
@@ -16,6 +17,9 @@ from pathlib import Path
 LINUX = ("google-chrome-stable", "chromium", "brave", "microsoft-edge-stable")
 CHROME = Path.home() / ".config" / "google-chrome"
 SESION_DIAS = 7
+# headless nuevo + user-agent real: probado sin sesión en los listados públicos (dic 2026). Si una bolsa
+# empieza a dar 403 o pedir verificación, se la saca de acá y vuelve a la ventana minimizada.
+OCULTAS = {"computrabajo", "bumeran", "zonajobs", "empleosit", "linkedin"}
 
 
 def binario_linux():
@@ -28,6 +32,26 @@ def kwargs_playwright(args=None):
     if ruta:
         kw["executable_path"] = ruta
     return kw
+
+
+@functools.cache
+def user_agent():
+    """El de Chrome normal: el headless manda "HeadlessChrome" y con eso las bolsas devuelven 403."""
+    ruta = binario_linux()
+    salida = subprocess.run([ruta, "--version"], capture_output=True, text=True).stdout if ruta else ""
+    m = re.search(r"(\d+)\.", salida)
+    return ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            f"Chrome/{m.group(1) if m else '140'}.0.0.0 Safari/537.36")
+
+
+def lanzar(p, perfil_dir, plataforma):
+    """El Chrome de un motor. En OCULTAS, headless (no se ve nada); si no, ventana fuera de la pantalla
+    que ventana_edge minimiza."""
+    if plataforma in OCULTAS:
+        return p.chromium.launch_persistent_context(str(perfil_dir), headless=True, user_agent=user_agent(),
+                                                    viewport={"width": 1200, "height": 800}, **kwargs_playwright())
+    return p.chromium.launch_persistent_context(str(perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
+                                                **kwargs_playwright(["--window-position=-2400,0"]))
 
 
 def abrir_en_chrome(url):
