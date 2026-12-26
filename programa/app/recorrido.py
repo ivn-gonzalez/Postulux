@@ -18,10 +18,94 @@ quedan en la lista con "libre": True. Los postula el usuario de a uno, o el modo
 empezar), que va uno por uno con pausas. Cada motor pone postular_libre(aviso) -> "ok", "ya",
 "ext", "preg", "err" o "corte" (registra en el historial; no toca la lista).
 """
+import json
+import os
 import random
 import time
 
 import busquedas
+import rutas
+
+# ponytail: la lista guardada vale una semana; después los avisos suelen estar cerrados y el recorrido
+# la rearma igual. Si hiciera falta más fino, guardar la fecha por aviso.
+PENDIENTES_DIAS = 7
+
+
+# ------------------------------------------------------------------ lista "Para decidir" entre sesiones
+def _archivo_pendientes(m):
+    return rutas.datos_bolsa(m.plataforma) / "pendientes.json"
+
+
+def _filtro_pendientes(m):
+    """-> función aviso -> ¿sigue para decidir? (no gestionado, búsqueda vigente, sin palabra excluida)."""
+    vigentes = {busquedas.resumen(u) for u in busquedas.lista(m.cfg)}
+    excl = [w.lower() for w in m.cfg.get("palabras_excluidas_titulo", [])]
+
+    def sigue(a):
+        estado = (m.historial.get(a["id"]) or {}).get("estado")
+        return (a["id"] not in m.desc and estado in (None, "con_preguntas")
+                and (not a.get("busqueda") or a["busqueda"] in vigentes)
+                and not any(w in (a.get("titulo") or "").lower() for w in excl))
+    return sigue
+
+
+def guardar_pendientes(m):
+    """Escribe la lista tal cual se ve (grupos en el orden de m.orden). Solo si se cargó al empezar:
+    si el login falló o se cortó antes, no se pisa la lista buena con una vacía."""
+    if not getattr(m, "_cache_lista", False):
+        return
+    try:   # corre en el finally de correr(): nunca tiene que tapar el error original
+        foto = [list(m.grupos[gid]) for gid in list(m.orden) if gid in m.grupos]
+        sigue = _filtro_pendientes(m)
+        grupos = [g for g in ([a for a in grupo if sigue(a)] for grupo in foto) if g]
+        archivo = _archivo_pendientes(m)
+        tmp = archivo.with_name(archivo.name + ".tmp")
+        tmp.write_text(json.dumps({"fecha": time.time(), "grupos": grupos}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, archivo)
+    except Exception as e:
+        print(f"[pendientes] no pude guardar la lista: {e}")
+
+
+def cargar_pendientes(m):
+    """Al empezar (después del login y de "Mis postulaciones"): vuelve a poner la lista de la sesión
+    anterior y la emite de una. El recorrido después solo consulta los avisos nuevos."""
+    archivo = _archivo_pendientes(m)
+    grupos = []
+    try:
+        if archivo.exists():
+            datos = json.loads(archivo.read_text(encoding="utf-8"))
+            if time.time() - float(datos["fecha"]) > PENDIENTES_DIAS * 86400:
+                raise ValueError("vencida")
+            grupos = [[dict(a) for a in g if a["id"]] for g in datos["grupos"]]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print(f"[pendientes] descarto la lista guardada: {e}")
+        archivo.unlink(missing_ok=True)
+        grupos = []
+    sigue = _filtro_pendientes(m)
+    m.cacheados = {}
+    for g in grupos:
+        restantes = [a for a in g if sigue(a)]
+        if restantes and restantes[0]["id"] not in m.grupos:
+            gid = restantes[0]["id"]
+            m.grupos[gid] = restantes
+            m.orden.append(gid)
+            m.cacheados.update({a["id"]: gid for a in restantes})
+    m._cache_lista = True
+    m.emitir("grupos", {"items": [m.item(gid) for gid in m.orden]})
+
+
+def _refrescar_cacheado(m, a):
+    """Aviso de la lista guardada que el recorrido volvió a encontrar: se actualiza con lo recién leído
+    (sin duplicarlo ni volver a consultar la web). -> "libre" | "preg", o None si no está en la lista."""
+    gid = (getattr(m, "cacheados", None) or {}).get(a["id"])
+    viejo = next((x for x in m.grupos.get(gid) or [] if x["id"] == a["id"]), None)
+    if viejo is None:
+        return None
+    nuevo = {k: v for k, v in a.items() if k != "libre" and v is not None and v != ""}
+    if any(viejo.get(k) != v for k, v in nuevo.items()):
+        viejo.update(nuevo)
+        m.emitir("grupo_act", m.item(gid))
+    return "libre" if viejo.get("libre") else "preg"
 
 
 def recorrer(m, urls, cargar, procesar, cuenta):
@@ -93,8 +177,10 @@ def recorrer(m, urls, cargar, procesar, cuenta):
                                       "ultimo": None})
                 continue
             procesados.add(a["id"])
-            r = procesar(a)
+            ya_en_lista = _refrescar_cacheado(m, a)
+            r = (ya_en_lista, False) if ya_en_lista else procesar(a)
             if r == "corte":
+                guardar_pendientes(m)
                 m.emitir("fase1_fin", cuenta)
                 return
             clave, abrio = r
@@ -132,6 +218,7 @@ def recorrer(m, urls, cargar, procesar, cuenta):
         if not pendientes:
             break
         activa = pendientes[0]
+    guardar_pendientes(m)
     m.emitir("fase1_fin", {**cuenta, "fallo": fallo})
 
 

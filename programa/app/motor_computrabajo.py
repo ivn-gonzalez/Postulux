@@ -481,6 +481,7 @@ class MotorComputrabajo:
                 try:
                     self._correr()
                 finally:
+                    recorrido.guardar_pendientes(self)   # no hace nada si la lista no se llegó a cargar
                     try:
                         self.ctx.close()
                     except Exception:
@@ -547,7 +548,7 @@ class MotorComputrabajo:
         urls = busquedas.lista(self.cfg)
         excl = [w.lower() for w in self.cfg["palabras_excluidas_titulo"]]
         cuenta = {"ok": 0, "ya": 0, "preg": 0, "desc": 0, "omit": 0, "rep": 0, "ext": 0, "err": 0, "libre": 0}
-        self.emitir("grupos", {"items": []})
+        recorrido.cargar_pendientes(self)          # la lista de la sesión anterior, al instante
 
         def cargar(url, resumen):
             unidos = {}

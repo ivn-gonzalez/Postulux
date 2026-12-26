@@ -334,7 +334,7 @@ class MotorEmpleosIT(MotorComputrabajo):
         urls = busquedas.lista(self.cfg)
         excl = [w.lower() for w in self.cfg["palabras_excluidas_titulo"]]
         cuenta = {"ok": 0, "ya": 0, "preg": 0, "desc": 0, "omit": 0, "rep": 0, "ext": 0, "err": 0, "libre": 0}
-        self.emitir("grupos", {"items": []})
+        recorrido.cargar_pendientes(self)          # la lista de la sesión anterior, al instante
 
         def cargar(url, resumen):
             unidos = {}
