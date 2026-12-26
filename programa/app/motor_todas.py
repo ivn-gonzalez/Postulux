@@ -54,6 +54,8 @@ class MotorTodas:
         self._cuentas = {}
         self._totales = {}
         self._hechos = {}
+        self._fase = {}          # plat -> sesion | leyendo | recorriendo | listo | error | vencida
+        self._nombres = {}
         self._terminados = set()
         self._fallidas = set()
         self._auto = False
@@ -72,6 +74,19 @@ class MotorTodas:
             m.cancelado = bool(valor)
 
     # ------------------------------------------------------------------ eventos de cada bolsa
+    # Las barritas de cada bolsa (evento bolsas). Todo con el lock tomado.
+    def _foto(self, plat):
+        return self._fase.get(plat), self._hechos.get(plat), self._totales.get(plat)
+
+    def _poner_fase(self, plat, fase):
+        if self._fase.get(plat) not in ("error", "vencida"):      # esas dos no se pisan
+            self._fase[plat] = fase
+
+    def _emitir_bolsas(self):
+        self.emitir("bolsas", {"items": [
+            {"plat": p, "nombre": self._nombres[p], "fase": f,
+             "hechos": self._hechos.get(p, 0), "total": self._totales.get(p, 0)} for p, f in self._fase.items()]})
+
     def _item(self, plat, nombre_bolsa, it):
         copia = dict(it)
         copia["gid"] = _pref(plat, copia.get("gid"))
@@ -87,13 +102,18 @@ class MotorTodas:
                 # sesión vencida: se corta solo esta bolsa (Cancelado lo atrapa su correr() y cierra su Chrome)
                 with self._lock:
                     self._fallidas.add(plat)
+                    self._poner_fase(plat, "vencida")
+                    self._emitir_bolsas()
                     self.emitir("aviso", {"tipo": "error", "texto":
                                 f"Se venció la sesión de {nombre_bolsa}: volvé a vincularla. Las demás bolsas siguen."})
                 raise Cancelado()
             if tipo in DESCARTADOS:
                 return
             with self._lock:
+                antes = self._foto(plat)
                 self._evento(plat, nombre_bolsa, tipo, d)
+                if self._foto(plat) != antes:
+                    self._emitir_bolsas()
         return emitir
 
     def _evento(self, plat, nombre_bolsa, tipo, d):
@@ -126,10 +146,12 @@ class MotorTodas:
             d["gid_deshacer"] = _pref(plat, d.get("gid_deshacer"))
             self.emitir(tipo, d)
         elif tipo == "listado":
+            self._poner_fase(plat, "recorriendo")
             self._totales[plat] = int(d.get("total") or 0)
             self._hechos[plat] = int(d.get("retoma") or 0)
             self.emitir("listado", {"total": sum(self._totales.values()), "retoma": sum(self._hechos.values())})
         elif tipo == "progreso":
+            self._poner_fase(plat, "recorriendo")
             self._hechos[plat] = int(d.get("hechos") or 0)
             self._totales[plat] = max(self._totales.get(plat, 0), int(d.get("total") or 0))
             self._cuentas[plat] = {k: v for k, v in d.items()
@@ -144,15 +166,18 @@ class MotorTodas:
                 resumen["ultimo"] = self._item(plat, nombre_bolsa, d["ultimo"])
             self.emitir("progreso", resumen)
         elif tipo == "fase1_fin":
+            self._poner_fase(plat, "error" if d.get("fallo") else "listo")
             if d.get("fallo"):
                 self._fallidas.add(plat)
         elif tipo == "estado":
             self.emitir("estado", {"texto": f"[{nombre_bolsa}] {d.get('texto', '')}"})
         elif tipo == "leyendo":
+            self._poner_fase(plat, "leyendo")
             self.emitir("estado", {"texto": f"[{nombre_bolsa}] Leyendo página {d.get('pagina', 1)} ({d.get('avisos', 0)} avisos)"})
         elif tipo == "aviso":
             self.emitir("aviso", {**d, "texto": f"[{nombre_bolsa}] {d.get('texto', '')}"})
         elif tipo == "fatal":
+            self._poner_fase(plat, "error")
             self._fallidas.add(plat)
             try:
                 with (rutas.registros() / "errores.log").open("a", encoding="utf-8") as f:
@@ -166,6 +191,9 @@ class MotorTodas:
         """Una bolsa terminó (bien, mal o cancelada). Cuando terminan todas, un solo fase1_fin."""
         with self._lock:
             self._terminados.add(plat)
+            if self._fase.get(plat) not in ("listo", "error", "vencida") and not self._cancelado:
+                self._poner_fase(plat, "listo")
+                self._emitir_bolsas()
             if len(self._terminados) == len(self._motores) and not self._cancelado:
                 self.emitir("fase1_fin", {"fallo": bool(self._fallidas)})
 
@@ -192,6 +220,8 @@ class MotorTodas:
                 with self._lock:
                     m.cancelado = self._cancelado
                     self._motores[plat] = m
+                    self._nombres[plat] = nom
+                    self._fase[plat] = "sesion"
         if self._cancelado:
             return
         if not self._motores:
@@ -199,6 +229,8 @@ class MotorTodas:
                                            "Vinculá al menos una cuenta y cargá una búsqueda primero."})
             return
         self.emitir("estado", {"texto": f"Iniciando {len(self._motores)} bolsas en paralelo..."})
+        with self._lock:
+            self._emitir_bolsas()
         for plat, m in self._motores.items():
             self._hilos[plat] = threading.Thread(target=self._correr_bolsa, args=(plat, m), daemon=True)
             self._hilos[plat].start()

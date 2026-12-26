@@ -1136,6 +1136,8 @@ async function elegirPlataforma() {
   $('#lateral-desc-lista').innerHTML = '';
   $('#r-barra').style.width = '0';
   $('#r-barra').classList.add('indeterminado');
+  $('#r-bolsas').innerHTML = '';
+  $('#r-bolsas').classList.add('oculto');
   $('#r-cuenta').textContent = '';
   $('#r-busq').innerHTML = '';
   pintarStats();
@@ -1961,6 +1963,24 @@ const handlers = {
          s, 'login');
   },
   login_ok() { cerrarVelo(); },
+
+  // Todas las bolsas: una barrita por bolsa (fase: sesion, leyendo, recorriendo, listo, error, vencida)
+  bolsas(d) {
+    const caja = $('#r-bolsas');
+    caja.innerHTML = '';
+    caja.classList.toggle('oculto', E.plataformaId !== 'todas');
+    const TEXTO = {sesion: 'Verificando sesión…', leyendo: 'Leyendo…', error: 'Falló', vencida: 'Sesión vencida'};
+    for (const b of d.items || []) {
+      const fila = el('div', 'b ' + b.fase), pista = el('div', 'pista'), barra = el('div');
+      if (b.fase === 'sesion' || b.fase === 'leyendo') barra.classList.add('indeterminado');
+      else if (b.fase === 'listo') barra.style.width = '100%';
+      else if (b.total) barra.style.width = (100 * b.hechos / b.total) + '%';
+      pista.append(barra);
+      const txt = TEXTO[b.fase] || (b.fase === 'listo' ? `Listo · ${b.hechos}/${b.total}` : `${b.hechos}/${b.total}`);
+      fila.append(el('span', 'n', b.nombre), pista, el('span', 't', txt));
+      caja.append(fila);
+    }
+  },
 
   usuario(d) {
     // la cuenta con la que entraste: queda como leyenda del logo de la bolsa

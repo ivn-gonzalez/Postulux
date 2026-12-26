@@ -575,6 +575,16 @@ body { background: #0b0e13; }
 #r-barra { height: 100%; width: 0; background: var(--acento); transition: width .35s ease; }
 #r-barra.indeterminado { width: 28%; animation: ir 1.3s ease-in-out infinite; }
 .recorrido.pausado #r-barra { background: var(--ambar); }
+/* Todas las bolsas: una barrita por bolsa */
+.bolsas-prog { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 7px 16px; border-bottom: 1px solid var(--borde); background: var(--fondo2); font-size: 12px; color: var(--texto2); }
+.bolsas-prog .b { display: flex; align-items: center; gap: 8px; min-width: 190px; flex: 1; }
+.bolsas-prog .n { font-weight: 600; min-width: 84px; }
+.bolsas-prog .pista { flex: 1; height: 4px; border-radius: 99px; background: var(--borde); overflow: hidden; }
+.bolsas-prog .pista div { height: 100%; width: 0; background: var(--acento); transition: width .35s ease; }
+.bolsas-prog .pista div.indeterminado { width: 28%; animation: ir 1.3s ease-in-out infinite; }
+.bolsas-prog .t { min-width: 92px; text-align: right; color: var(--tenue); font-variant-numeric: tabular-nums; }
+.bolsas-prog .error .pista div, .bolsas-prog .vencida .pista div { background: var(--rojo); width: 100%; }
+.bolsas-prog .error .t, .bolsas-prog .vencida .t { color: var(--rojo); }
 
 .stats { display: flex; align-items: center; gap: 8px; }
 .stat {
