@@ -50,6 +50,7 @@ function ic(nombre) {
 }
 
 const PLATAFORMAS = [
+  {id: 'todas', nombre: 'Todas las bolsas', sitio: 'Todas las vinculadas', activa: true, hosts: [], icono: 'logos/computrabajo-icono.svg', colores: ['#10b981', '#2563eb', '#0f172a']},
   // hosts: los únicos de los que se aceptan links de búsqueda (lo vuelve a controlar busquedas.py al guardar)
   // icono: logo original de la bolsa (ui/logos/). colores: los de su marca, para el degradé animado del
   // fondo del menú (el azul marino de Computrabajo se aclara un poco para que se vea sobre el fondo oscuro).
@@ -182,6 +183,19 @@ function pintarInicio() {
     pintarCuenta();
     return;
   }
+  if (p.id === 'todas') {
+    const vinc = PLATAFORMAS.filter(x => x.id !== 'todas' && cuentas[x.id] && cuentas[x.id].vinculada);
+    const chip = el('span', 'chip');
+    chip.append(el('b', null, vinc.length ? `${vinc.length} bolsas vinculadas` : 'Sin bolsas vinculadas'));
+    if (vinc.length) chip.append(el('span', null, vinc.map(x => x.nombre).join(' · ')));
+    zona.append(chip);
+    empezar.textContent = 'Empezar en todas las bolsas';
+    empezar.disabled = vinc.length === 0 || !!vinculando || faltanDatos().length > 0;
+    if (!vinc.length) nota.textContent = 'Vinculá al menos una bolsa individual primero para usar este modo.';
+    $('#btn-cuenta').style.visibility = 'hidden';
+    return;
+  }
+  $('#btn-cuenta').style.visibility = 'visible';
   const bq = busquedas[p.id] || {};
   const lista = bq.busquedas;
   for (const b of (lista || [])) {
@@ -1093,7 +1107,8 @@ async function elegirPlataforma() {
     abrirAjustes();
     return;
   }
-  if (!(cuentas[p.id] && cuentas[p.id].vinculada)) {
+  const tieneCuenta = p.id === 'todas' ? Object.values(cuentas).some(c => c && c.vinculada) : !!(cuentas[p.id] && cuentas[p.id].vinculada);
+  if (!tieneCuenta) {
     toast(`Primero vinculá tu cuenta de ${p.nombre}.`);
     if (!$('#cuenta-menu').classList.contains('ver')) alternarMenuCuenta();
     return;
@@ -1487,7 +1502,11 @@ async function pintarDescartados() {
   const r = await api().descartados();
   ol.innerHTML = '';
   if (!r.ok) { ol.append(el('li', 'descartado', 'No pude leer los descartados: ' + r.error)); return; }
-  const items = (r.bolsas || {})[E.plataformaId] || [];
+  // en todas: los de cada bolsa, con el id prefijado ("<bolsa>:<id>") para que el motor sepa a cuál va
+  const items = E.plataformaId === 'todas'
+    ? Object.entries(r.bolsas || {}).flatMap(([b, xs]) => xs.map(x => ({...x, id: `${b}:${x.id}`,
+        empresa: `${x.empresa || ''} · ${(PLATAFORMAS.find(p => p.id === b) || {}).nombre || b}`})))
+    : (r.bolsas || {})[E.plataformaId] || [];
   $('#lateral-desc-sub').textContent = `Todos los que descartaste en ${E.plataforma} (${items.length}). Los restaurados no los toca Auto.`;
   if (!items.length) ol.append(el('li', 'descartado tenue', 'No tenés avisos descartados.'));
   for (const x of items) {
@@ -1687,7 +1706,7 @@ function deshacer() {
   if (!q) { toast('No hay nada para deshacer.'); return; }
   E.items.splice(Math.min(q.pos, E.items.length), 0, q.it);
   E.descN = Math.max(0, E.descN - 1);
-  api().comando('deshacer', {});
+  api().comando('deshacer', E.plataformaId === 'todas' ? {gid: q.it.gid} : {});   // en todas, el gid elige la bolsa
   toast(`Vuelve a la lista: ${q.it.titulo}`, 'ok');
   E.tab = q.it.libre ? 'libres' : 'preg';
   seleccionar(visibles().findIndex(x => x.gid === q.it.gid));

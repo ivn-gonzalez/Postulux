@@ -5,6 +5,7 @@ Vincular cuenta: iniciás sesión en tu Chrome (con tus contraseñas y Google) y
 al perfil de la bolsa (datos/<bolsa>/perfil_edge/). Chrome graba las cookies en disco cada ~30 s, así
 que vincular() espera hasta que aparezcan.
 """
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -128,3 +129,10 @@ def vincular(m, url_login, dominios, probar):
                 m.emitir("login_ok", {})
                 return ok
 
+
+def cerrar_perfil(perfil_dir):
+    """Mata el Chrome de Playwright que usa ese perfil."""
+    # ponytail: último recurso cuando un motor no cerró a tiempo (pkill por --user-data-dir); si el
+    # perfil cambia de lugar o Playwright cambia el flag, no encuentra nada y no pasa nada
+    subprocess.run(["pkill", "-f", "--", f"--user-data-dir={re.escape(str(perfil_dir))}"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

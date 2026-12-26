@@ -24,6 +24,7 @@ from motor_computrabajo import MotorComputrabajo  # noqa: E402
 from motor_jobint import MotorBumeran, MotorZonaJobs  # noqa: E402
 from motor_empleosit import MotorEmpleosIT  # noqa: E402
 from motor_linkedin import MotorLinkedIn  # noqa: E402
+from motor_todas import MotorTodas  # noqa: E402
 import perfil  # noqa: E402
 import sueldo_neto  # noqa: E402
 import busquedas  # noqa: E402
@@ -34,8 +35,9 @@ import cuenta  # noqa: E402
 import actualizar  # noqa: E402
 import navegador  # noqa: E402
 
-MOTORES = {"computrabajo": MotorComputrabajo, "bumeran": MotorBumeran, "zonajobs": MotorZonaJobs,
-           "empleosit": MotorEmpleosIT, "linkedin": MotorLinkedIn}
+BOLSAS = {"computrabajo": MotorComputrabajo, "bumeran": MotorBumeran, "zonajobs": MotorZonaJobs,
+          "empleosit": MotorEmpleosIT, "linkedin": MotorLinkedIn}   # las que tienen cuenta propia
+MOTORES = {**BOLSAS, "todas": MotorTodas}
 LOG = rutas.registros() / "errores.log"
 # ponytail: una sola cola = un solo cliente SSE; con dos pestañas abiertas se reparten los eventos.
 EVENTOS = queue.Queue()
@@ -92,7 +94,10 @@ class Api:
         faltan = [n for n, k in (("tu nombre", "nombre"), ("tu sueldo bruto", "sueldo"), ("tu zona", "zona")) if not datos.get(k)]
         if faltan:
             return {"ok": False, "error": f"Antes de empezar, completá {', '.join(faltan)} en Ajustes."}
-        if not cuenta.leer(plataforma)["vinculada"]:
+        if plataforma == "todas":
+            if not any(cuenta.leer(k)["vinculada"] for k in BOLSAS):
+                return {"ok": False, "error": "Vinculá al menos una bolsa primero antes de correr en todas."}
+        elif not cuenta.leer(plataforma)["vinculada"]:
             return {"ok": False, "error": f"Primero vinculá tu cuenta de {motor.nombre} (botón de cuenta, al lado de Empezar)."}
         self._motor = motor(self._emitir)
         self._hilo = threading.Thread(target=self._motor.correr, daemon=True)
@@ -102,7 +107,7 @@ class Api:
     # ------------------------------------------------------------ cuentas
     def cuentas(self):
         """Estado de la cuenta de cada bolsa: {plataforma: {vinculada, mail, fecha}}."""
-        return {p: cuenta.leer(p) for p in MOTORES}
+        return {p: cuenta.leer(p) for p in BOLSAS}
 
     def vincular(self, plataforma, reconectar=False):
         """Abre el navegador para iniciar sesión en la bolsa y anota la cuenta. Con reconectar, antes borra la
@@ -110,7 +115,7 @@ class Api:
         cuenta_ok o cuenta_error."""
         if self._motor:
             return {"ok": False, "error": "Ya hay una plataforma en curso."}
-        motor = MOTORES.get(plataforma)
+        motor = BOLSAS.get(plataforma)
         if not motor:
             return {"ok": False, "error": "Esa plataforma todavía no está en la app."}
         if reconectar and not cuenta.desvincular(plataforma):
@@ -132,7 +137,7 @@ class Api:
         """Borra la sesión guardada de la bolsa (perfil del navegador). Historial, descartes y búsquedas quedan."""
         if self._motor:
             return {"ok": False, "error": "Volvé al menú antes de cerrar la sesión."}
-        if plataforma not in MOTORES:
+        if plataforma not in BOLSAS:
             return {"ok": False, "error": "Esa plataforma todavía no está en la app."}
         if not cuenta.desvincular(plataforma):
             return {"ok": False, "error": "No pude borrar la sesión: cerrá las ventanas del navegador de la app y probá de nuevo."}
@@ -143,6 +148,9 @@ class Api:
         if self._motor:
             self._motor.cancelado = True
             self._hilo.join(timeout=25)
+            if self._hilo.is_alive() and hasattr(self._motor, "perfil_dir"):
+                print(f"[detener] {self._motor.plataforma} no cerró a tiempo: mato su Chrome")
+                navegador.cerrar_perfil(self._motor.perfil_dir)   # los de Todas los cierra MotorTodas
             self._motor = None
             self._hilo = None
         return {"ok": True}
