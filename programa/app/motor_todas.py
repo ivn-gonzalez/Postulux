@@ -56,7 +56,8 @@ class MotorTodas:
         self._hechos = {}
         self._fase = {}          # plat -> sesion | leyendo | recorriendo | listo | error | vencida
         self._nombres = {}
-        self._terminados = set()
+        self._fin_lectura = set()   # bolsas que ya terminaron de leer (siguen vivas atendiendo decisiones)
+        self._fin_emitido = False
         self._fallidas = set()
         self._auto = False
         self._pausado = False
@@ -106,6 +107,7 @@ class MotorTodas:
                     self._emitir_bolsas()
                     self.emitir("aviso", {"tipo": "error", "texto":
                                 f"Se venció la sesión de {nombre_bolsa}: volvé a vincularla. Las demás bolsas siguen."})
+                    self._ver_fin(plat)
                 raise Cancelado()
             if tipo in DESCARTADOS:
                 return
@@ -169,6 +171,7 @@ class MotorTodas:
             self._poner_fase(plat, "error" if d.get("fallo") else "listo")
             if d.get("fallo"):
                 self._fallidas.add(plat)
+            self._ver_fin(plat)
         elif tipo == "estado":
             self.emitir("estado", {"texto": f"[{nombre_bolsa}] {d.get('texto', '')}"})
         elif tipo == "leyendo":
@@ -186,16 +189,23 @@ class MotorTodas:
                 pass
             self.emitir("aviso", {"tipo": "error", "texto": f"[{nombre_bolsa}] Falló y se cortó (las demás siguen). "
                                                              "El detalle quedó en errores.log."})
+            self._ver_fin(plat)
+
+    def _ver_fin(self, plat):
+        """Con el lock tomado: plat terminó de leer (fase1_fin, fatal, sesión vencida o hilo cortado).
+        Las bolsas siguen vivas atendiendo tus decisiones: el fin es cuando todas terminaron de leer."""
+        self._fin_lectura.add(plat)
+        if len(self._fin_lectura) == len(self._motores) and not self._fin_emitido and not self._cancelado:
+            self._fin_emitido = True
+            self.emitir("fase1_fin", {"fallo": bool(self._fallidas)})
 
     def _terminar(self, plat):
-        """Una bolsa terminó (bien, mal o cancelada). Cuando terminan todas, un solo fase1_fin."""
+        """El hilo de una bolsa terminó (bien, mal o cancelada)."""
         with self._lock:
-            self._terminados.add(plat)
             if self._fase.get(plat) not in ("listo", "error", "vencida") and not self._cancelado:
                 self._poner_fase(plat, "listo")
                 self._emitir_bolsas()
-            if len(self._terminados) == len(self._motores) and not self._cancelado:
-                self.emitir("fase1_fin", {"fallo": bool(self._fallidas)})
+            self._ver_fin(plat)
 
     def _correr_bolsa(self, plat, m):
         try:
