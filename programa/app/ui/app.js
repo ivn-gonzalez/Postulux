@@ -1,8 +1,8 @@
 'use strict';
 // Versión de la app: se muestra abajo a la izquierda del menú. Regla del usuario: CADA cambio a la app,
 // por mínimo que sea, la sube en uno (1.0.0 → 1.0.1 → … → 1.0.9 → 1.1.0). Anotar cada una en CONTEXTO.md.
-const VERSION = '1.3.5';
-/* Interfaz de Postulá. Habla con Python (app.py) por window.pywebview.api y recibe los
+const VERSION = '1.3.7';
+/* Interfaz de Postulux. Habla con Python (app.py) por api() (fetch al servidor local) y recibe los
    eventos del motor en window.app.evento(tipo, datos). Todo se maneja con el teclado. */
 
 // ================================================================== utilidades
@@ -14,7 +14,15 @@ const el = (tag, cls, txt) => {
   return e;
 };
 const kbd = t => el('kbd', null, t);
-const api = () => window.pywebview && window.pywebview.api;
+// api().<método>(...args) -> POST /api/<método> al servidor local de app.py; los eventos llegan por SSE.
+const API = new Proxy({}, {get: (_, m) => m === 'then' ? undefined : (...args) =>
+  fetch('/api/' + m, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({args})})
+    .then(r => r.json())});
+new EventSource('/events').onmessage = e => {
+  const msg = JSON.parse(e.data);
+  window.app && window.app.evento(msg.tipo, msg.datos);
+};
+const api = () => API;
 
 const ICONOS = {
   check: '<polyline points="20 6 9 17 4 12"/>',
@@ -108,7 +116,7 @@ const estadoInicial = () => ({
 let E = estadoInicial();
 let platSel = 0;
 let cuentas = {};            // plataforma -> {vinculada, mail, fecha} (datos/<bolsa>/cuenta.json)
-let vinculando = null;       // plataforma cuyo login está abierto en Edge
+let vinculando = null;       // plataforma cuyo login está abierto en el navegador
 
 function toast(texto, tipo = 'info', ms = 4200) {
   const t = el('div', 'toast ' + tipo);
@@ -190,7 +198,7 @@ function pintarInicio() {
   empezar.textContent = `Empezar en ${p.nombre}`;
   const cu = cuentas[p.id];
   empezar.disabled = !(cu && cu.vinculada) || !!vinculando || faltanDatos().length > 0;
-  if (vinculando) nota.textContent = 'Iniciá sesión en la ventana de Edge que se abrió.';
+  if (vinculando) nota.textContent = 'Iniciá sesión en la ventana del navegador que se abrió.';
   else if (cu && !cu.vinculada) nota.textContent = `Para empezar, vinculá tu cuenta de ${p.nombre} con el botón de la izquierda.`;
   pintarCuenta();
 }
@@ -244,7 +252,7 @@ function llenarMenuCuenta() {
   const acciones = el('div', 'acciones');
   if (vinculando === p.id) {
     m.append(estado('espera', 'Esperando que inicies sesión…'),
-             el('p', null, `Se abrió una ventana de Edge con ${p.nombre}. Entrá con tu cuenta: cuando termines, se cierra sola.`));
+             el('p', null, `Se abrió una ventana del navegador con ${p.nombre}. Entrá con tu cuenta: cuando termines, se cierra sola.`));
     acciones.append(acc('Cancelar', '', cancelarVincular));
   } else if (vinculando) {
     m.append(el('p', null, 'Ya hay un inicio de sesión abierto en otra bolsa. Terminalo o cancelalo primero.'));
@@ -770,7 +778,7 @@ function pedirNeto() {
 }
 
 // ================================================================== ajustes
-// "¡Che Mati, postulate!" con el nombre de Ajustes (lo pide Setup.exe; también llega al importar).
+// "¡Che Mati, postulate!" con el nombre de Ajustes (también llega al importar).
 // Sin nombre, la pregunta de siempre.
 function pintarSaludo(nombre) {
   const primero = (nombre || '').trim().split(/\s+/)[0];
@@ -844,22 +852,35 @@ async function cerrarAjustes() {
 // ---- exportar / importar (nombre, sueldo, zona y avisos descartados de todas las bolsas)
 let dialogoAbierto = false;
 async function exportarDatos() {
-  if (!api() || dialogoAbierto) return;
+  if (dialogoAbierto) return;
   dialogoAbierto = true;
   try {
     await guardarDatos();                      // lo último que escribiste también viaja
     const r = await api().exportar();
-    if (r.cancelado) return;
     if (!r.ok) { toast('No se pudo exportar: ' + r.error, 'error', 7000); return; }
-    toast(`Listo: exporté tus datos, ${r.busquedas} búsquedas y ${r.descartes} avisos descartados a ${r.archivo.split(/[\\/]/).pop()}`, 'ok', 7000);
+    const a = el('a');                         // lo descarga el navegador
+    a.href = URL.createObjectURL(new Blob([r.contenido], {type: 'application/json'}));
+    a.download = r.archivo;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(`Listo: exporté tus datos, ${r.busquedas} búsquedas y ${r.descartes} avisos descartados a ${r.archivo}`, 'ok', 7000);
   } finally { dialogoAbierto = false; }
 }
 
 async function importarDatos() {
-  if (!api() || dialogoAbierto) return;
+  if (dialogoAbierto) return;
   dialogoAbierto = true;
   try {
-    const r = await api().importar();
+    const input = el('input');                 // el archivo se elige en el navegador
+    input.type = 'file';
+    input.accept = '.json';
+    const archivo = await new Promise(ok => {
+      input.onchange = () => ok(input.files[0]);
+      input.oncancel = () => ok(null);
+      input.click();
+    });
+    if (!archivo) return;
+    const r = await api().importar(await archivo.text());
     if (r.cancelado) return;
     if (!r.ok) { toast(r.error, 'error', 7000); return; }
     mostrarDatos(r);
@@ -957,7 +978,7 @@ let actPaso = 'buscar', actOcupado = false;
 function pintarActualizacion(texto, boton) {
   $('#act-estado').textContent = texto;
   const b = $('#btn-actualizar');
-  b.querySelector('span').textContent = boton || {buscar: 'Buscar actualizaciones', instalar: 'Actualizar ahora', reiniciar: 'Reiniciar Postulá'}[actPaso];
+  b.querySelector('span').textContent = boton || {buscar: 'Buscar actualizaciones', instalar: 'Actualizar ahora', reiniciar: 'Reiniciar Postulux'}[actPaso];
   b.disabled = actOcupado;
 }
 
@@ -1021,7 +1042,7 @@ async function ejecutarBorrado(inp) {
   for (const k of Object.keys(busquedas)) delete busquedas[k];
   cargarBusquedas();
   if (r.fallaron && r.fallaron.length)
-    toast(`Borré casi todo, pero no pude borrar: ${r.fallaron.join(', ')}. Cerrá Edge y probá de nuevo.`, 'error', 9000);
+    toast(`Borré casi todo, pero no pude borrar: ${r.fallaron.join(', ')}. Cerrá el navegador de la app y probá de nuevo.`, 'error', 9000);
   else
     toast('Listo: borré todos tus datos. La app quedó como recién instalada.', 'ok', 6000);
 }
@@ -1118,7 +1139,7 @@ function volverAlMenu(confirmado = false) {
     return;
   }
   const s = el('div', 'cargando');
-  s.append(el('div', 'spinner'), el('span', null, 'Cerrando la sesión de Edge…'));
+  s.append(el('div', 'spinner'), el('span', null, 'Cerrando la sesión del navegador…'));
   velo(`Cerrando ${E.plataforma}`, 'Un momento.', s, 'cerrando');
   E.activo = false;
   const fin = () => {
@@ -1917,7 +1938,7 @@ const handlers = {
     const s = el('div', 'cargando');
     s.append(el('div', 'spinner'), el('span', null, 'Esperando que inicies sesión…'));
     velo(`Iniciá sesión en ${E.plataforma}`,
-         'Se abrió una ventana de Edge con la página de login. Cuando entres, la app sigue sola. (Esc para volver al menú)', s, 'login');
+         'Se abrió una ventana del navegador con la página de login. Cuando entres, la app sigue sola. (Esc para volver al menú)', s, 'login');
   },
   login_ok() { cerrarVelo(); },
 
@@ -2215,6 +2236,5 @@ pintarInicio();
 prepararDatos();
 document.querySelectorAll('.registro .lateral-volver').forEach(b => { b.onclick = cerrarLaterales; });
 document.getElementById('version').textContent = 'v' + VERSION;
-// window.pywebview.api aparece un instante después de cargar la página.
-const alListo = () => { cargarDatos(); cargarBusquedas(); };
-if (api()) alListo(); else window.addEventListener('pywebviewready', alListo);
+cargarDatos();
+cargarBusquedas();

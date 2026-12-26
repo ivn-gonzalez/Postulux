@@ -1,6 +1,6 @@
-# Postulá
+# Postulux
 
-App de escritorio para Windows para **postularte a avisos de trabajo** en **Computrabajo**, **Bumeran**, **ZonaJobs**, **EmpleosIT** y **LinkedIn** (solo *Solicitud sencilla*), de a uno o en automático.
+Fork para Linux de [Postulá](https://github.com/matichiozza/Postula) (de Matichiozza). App de escritorio para **postularte a avisos de trabajo** en **Computrabajo**, **Bumeran**, **ZonaJobs**, **EmpleosIT** y **LinkedIn** (solo *Solicitud sencilla*), de a uno o en automático.
 
 Elegís qué buscar, tocás **Empezar** y la app lee todos los avisos y te los deja ordenados para decidir. **Nada se envía sin que vos lo pidas.**
 
@@ -15,7 +15,7 @@ Elegís qué buscar, tocás **Empezar** y la app lee todos los avisos y te los d
 - **Orden por fecha** de publicación cuando termina de leer.
 - **Búsquedas armadas desde listas:** categoría, subáreas, varias localidades, remoto y palabra clave. Podés tener varias y activarlas o desactivarlas.
 
-El navegador trabaja oculto: no aparece en pantalla ni en la barra de tareas (salvo para iniciar sesión).
+El navegador trabaja minimizado (salvo para iniciar sesión).
 
 | | Computrabajo | Bumeran | ZonaJobs | EmpleosIT | LinkedIn |
 |---|:---:|:---:|:---:|:---:|:---:|
@@ -28,32 +28,29 @@ LinkedIn busca con [JobSpy](https://github.com/speedyapply/JobSpy) (solo avisos 
 
 ## Requisitos
 
-- Windows 10 u 11
-- Microsoft Edge (viene con Windows)
+- Linux (probado en Arch / CachyOS con KDE Plasma)
+- Python 3.9 o superior
+- Un navegador Chromium instalado: Google Chrome, Chromium, Brave o Microsoft Edge
 - Conexión a internet
-- Python 3.9 o superior: **si no lo tenés, el instalador ofrece instalarlo**
 
 ## Instalación
 
-1. Descargá el proyecto: botón verde **Code → Download ZIP** (o `git clone https://github.com/matichiozza/Postula.git`).
-2. Descomprimilo.
-3. Ejecutá **`Setup.exe`** y seguí los pasos. El instalador:
-   - busca Python (y si falta, ofrece instalar Python 3.12);
-   - instala las librerías que usa la app (Playwright, pywebview y JobSpy para LinkedIn);
-   - verifica que esté Microsoft Edge;
-   - instala Postulá en `%LOCALAPPDATA%\Programs\Postulá` (no pide permisos de administrador; podés elegir otra carpeta);
-   - crea el acceso en el menú Inicio y, si querés, en el escritorio.
+```bash
+git clone https://github.com/ivn-gonzalez/Postulux.git
+cd Postulux
+./postulux.sh
+```
 
-Para actualizar: **Ajustes → Buscar actualizaciones**. Si hay una versión nueva en este repositorio, la app la descarga, la instala y se reinicia; tus datos se conservan. (También se puede bajar a mano y ejecutar su `Setup.exe`.)
+La primera vez, `postulux.sh` crea `.venv/` e instala Playwright y JobSpy (no descarga navegadores: usa el del sistema). Después, cada vez que lo ejecutes abre la app.
 
-> Windows puede mostrar un aviso de SmartScreen porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
+Para actualizar: **Ajustes → Buscar actualizaciones** (hace `git pull` y reinicia la app); tus datos se conservan.
 
 ## La primera vez
 
-1. Abrí **Postulá**.
+1. Ejecutá **`./postulux.sh`**.
 2. En **Ajustes** completá **nombre**, **sueldo bruto pretendido** y **zona de residencia** (son obligatorios).
 3. Elegí la bolsa y tocá **Elegir qué buscar**.
-4. Tocá el **botón de cuenta** → **Vincular cuenta**: se abre Edge, iniciás sesión una vez y la app la recuerda. Desde ahí también podés reconectar o cerrar la sesión.
+4. Tocá el **botón de cuenta** → **Vincular cuenta**: se abre el navegador, iniciás sesión una vez y la app la recuerda. Desde ahí también podés reconectar o cerrar la sesión.
 5. Tocá **Empezar en …**.
 
 ### Atajos durante el recorrido
@@ -76,20 +73,19 @@ Automatizar postulaciones puede ir contra los términos de uso de estas bolsas. 
 
 ## Tus datos
 
-Todo queda **en tu computadora**, en `programa/datos/` dentro de la carpeta instalada (sesiones, historial, descartes y perfil). Esa carpeta no se sube nunca al repositorio. Desde **Ajustes** podés exportar e importar tus datos o empezar de cero.
+Todo queda **en tu computadora**, en `programa/datos/` (sesiones, historial, descartes y perfil). Esa carpeta no se sube nunca al repositorio. Desde **Ajustes** podés exportar e importar tus datos o empezar de cero.
 
 ## Estructura
 
 ```
-Setup.exe             instalador
+postulux.sh           instala (la primera vez) y abre la app
 programa/
-  app/                interfaz (HTML/CSS/JS con pywebview) y motores de cada bolsa
+  app/                servidor local, interfaz (HTML/CSS/JS) y motores de cada bolsa
   bolsas/             conexión con cada sitio y sus filtros
-  comun/              búsquedas, perfil, descartes, cuentas, fechas, sueldo neto
-  instalador/         código del instalador (C#) y compilar.bat
+  comun/              búsquedas, perfil, descartes, cuentas, navegador, fechas, sueldo neto
   CONTEXTO.md         documentación técnica completa
 ```
 
 ---
 
-Made by **Matichiozza**
+Postulux, basado en [Postulá](https://github.com/matichiozza/Postula) de **Matichiozza**.

@@ -1,22 +1,21 @@
 """
-Postulá: app de escritorio para los postuladores (ventana propia con pywebview; la interfaz
-está hecha en HTML en ui/). Por ahora tiene Computrabajo; las demás plataformas siguen con su
-script de consola.
+Postulux: app de escritorio para los postuladores (la interfaz está hecha en HTML en ui/).
+Levanta un servidor local (127.0.0.1) y abre la interfaz con el navegador del sistema en modo --app.
 
-    pythonw app.py      -> abre la app sin consola
-    python app.py       -> igual, pero con consola (sirve para ver errores)
+    ./postulux.sh       -> crea el entorno la primera vez y abre la app
 """
 import json
+import queue
 import subprocess
 import sys
 
 sys.dont_write_bytecode = True   # sin carpetas __pycache__ entre el código
+import tempfile
 import threading
 import traceback
 import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-import webview
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
@@ -33,11 +32,13 @@ import datos_usuario  # noqa: E402
 import descartes  # noqa: E402
 import cuenta  # noqa: E402
 import actualizar  # noqa: E402
+import navegador  # noqa: E402
 
 MOTORES = {"computrabajo": MotorComputrabajo, "bumeran": MotorBumeran, "zonajobs": MotorZonaJobs,
            "empleosit": MotorEmpleosIT, "linkedin": MotorLinkedIn}
 LOG = rutas.registros() / "errores.log"
-ICONO = APP / "recursos" / "logo.ico"
+# ponytail: una sola cola = un solo cliente SSE; con dos pestañas abiertas se reparten los eventos.
+EVENTOS = queue.Queue()
 
 
 def historial_formularios(plataforma):
@@ -63,24 +64,25 @@ def historial_formularios(plataforma):
 
 
 def redirigir_salida():
-    """Sin consola (pythonw), los print de los scripts (con emojis) fallan o se pierden: todo lo
-    que se imprime va a datos/registros/app.log, en UTF-8. Se pisa en cada corrida."""
+    """Todo lo que se imprime va a datos/registros/app.log, en UTF-8. Se pisa en cada corrida."""
     salida = open(rutas.registros() / "app.log", "w", encoding="utf-8", errors="replace", buffering=1)
     sys.stdout = sys.stderr = salida
 
 
 class Api:
-    """Lo que la interfaz puede llamar con window.pywebview.api.<método>(...).
+    """Lo que la interfaz puede llamar con POST /api/<método>.
     Los atributos con _ no se exponen a la interfaz."""
 
     def __init__(self):
-        self._ventana = None
         self._motor = None
         self._hilo = None
+        self._navegador = None     # proceso del navegador en modo --app
+        self._fin = threading.Event()
+        self._reiniciar = False
 
     def iniciar(self, plataforma):
         if self._motor and getattr(self._motor, "solo_cuenta", False) and self._hilo:
-            self._hilo.join(timeout=15)          # recién se vinculó la cuenta: Edge se está cerrando
+            self._hilo.join(timeout=15)          # recién se vinculó la cuenta: el navegador se está cerrando
         if self._motor:
             return {"ok": False, "error": "Ya hay una plataforma en curso."}
         motor = MOTORES.get(plataforma)
@@ -103,7 +105,7 @@ class Api:
         return {p: cuenta.leer(p) for p in MOTORES}
 
     def vincular(self, plataforma, reconectar=False):
-        """Abre Edge para iniciar sesión en la bolsa y anota la cuenta. Con reconectar, antes borra la
+        """Abre el navegador para iniciar sesión en la bolsa y anota la cuenta. Con reconectar, antes borra la
         sesión guardada (para cuando no entra o querés usar otra cuenta). Termina con el evento
         cuenta_ok o cuenta_error."""
         if self._motor:
@@ -112,7 +114,7 @@ class Api:
         if not motor:
             return {"ok": False, "error": "Esa plataforma todavía no está en la app."}
         if reconectar and not cuenta.desvincular(plataforma):
-            return {"ok": False, "error": "No pude borrar la sesión anterior: cerrá las ventanas de Edge de la app y probá de nuevo."}
+            return {"ok": False, "error": "No pude borrar la sesión anterior: cerrá las ventanas del navegador de la app y probá de nuevo."}
         m = self._motor = motor(self._emitir, solo_cuenta=True)
 
         def correr():
@@ -127,17 +129,17 @@ class Api:
         return {"ok": True, "nombre": motor.nombre}
 
     def cerrar_sesion(self, plataforma):
-        """Borra la sesión guardada de la bolsa (perfil de Edge). Historial, descartes y búsquedas quedan."""
+        """Borra la sesión guardada de la bolsa (perfil del navegador). Historial, descartes y búsquedas quedan."""
         if self._motor:
             return {"ok": False, "error": "Volvé al menú antes de cerrar la sesión."}
         if plataforma not in MOTORES:
             return {"ok": False, "error": "Esa plataforma todavía no está en la app."}
         if not cuenta.desvincular(plataforma):
-            return {"ok": False, "error": "No pude borrar la sesión: cerrá las ventanas de Edge de la app y probá de nuevo."}
+            return {"ok": False, "error": "No pude borrar la sesión: cerrá las ventanas del navegador de la app y probá de nuevo."}
         return {"ok": True}
 
     def detener(self):
-        """Corta la plataforma en curso (cierra su Edge) para volver al menú."""
+        """Corta la plataforma en curso (cierra su navegador) para volver al menú."""
         if self._motor:
             self._motor.cancelado = True
             self._hilo.join(timeout=25)
@@ -202,39 +204,36 @@ class Api:
 
     def guardar_perfil(self, datos):
         try:
-            # El nombre se cambia desde Ajustes (además de Setup.exe y de importar).
+            # El nombre se cambia desde Ajustes (además de importar).
             return {"ok": True, **perfil.guardar(datos.get("sueldo"), datos.get("zona"), datos.get("nombre"))}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
     # ---- exportar / importar tus datos (nombre, sueldo, zona y avisos descartados)
-    def _dialogo(self, tipo, **extra):
-        r = self._ventana.create_file_dialog(tipo, file_types=("Datos de Postulá (*.json)", "Todos los archivos (*.*)"), **extra)
-        if not r:
-            return None
-        return r if isinstance(r, str) else r[0]
-
     def exportar(self):
+        """El navegador descarga el contenido con el nombre sugerido."""
         try:
             nombre = perfil.cargar()["nombre"]
-            sugerido = f"Postulá - datos de {nombre}.json" if nombre else "Postulá - mis datos.json"
-            ruta = self._dialogo(webview.FileDialog.SAVE, save_filename=sugerido)
-            if not ruta:
-                return {"ok": False, "cancelado": True}
-            if not ruta.lower().endswith(".json"):
-                ruta += ".json"
-            return datos_usuario.exportar(ruta)
+            sugerido = f"Postulux - datos de {nombre}.json" if nombre else "Postulux - mis datos.json"
+            with tempfile.TemporaryDirectory() as tmp:
+                ruta = Path(tmp) / "datos.json"
+                r = datos_usuario.exportar(str(ruta))
+                texto = ruta.read_text(encoding="utf-8")
+            return {**r, "archivo": sugerido, "contenido": texto}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-    def importar(self):
+    def importar(self, contenido=None):
+        """La interfaz manda el texto del archivo que elegiste (contenido)."""
         if self._motor:
             return {"ok": False, "error": "Volvé al menú antes de importar."}
         try:
-            ruta = self._dialogo(webview.FileDialog.OPEN)
-            if not ruta:
+            if not contenido:
                 return {"ok": False, "cancelado": True}
-            return datos_usuario.importar(ruta)
+            with tempfile.TemporaryDirectory() as tmp:
+                ruta = Path(tmp) / "datos.json"
+                ruta.write_text(contenido, encoding="utf-8")
+                return datos_usuario.importar(str(ruta))
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         except Exception as e:
@@ -256,7 +255,7 @@ class Api:
             return {"ok": False, "error": str(e)}
 
     def borrar_datos(self):
-        """"Empezar de cero" (Ajustes). Solo desde el menú: con una plataforma corriendo, su Edge
+        """"Empezar de cero" (Ajustes). Solo desde el menú: con una plataforma corriendo, su navegador
         tiene abierta la sesión y no se podría borrar."""
         if self._motor:
             return {"ok": False, "error": "Volvé al menú antes de borrar los datos."}
@@ -285,11 +284,13 @@ class Api:
             return {"ok": False, "error": str(e)}
 
     def reiniciar(self):
-        """Abre la app de nuevo (ya actualizada) y cierra esta."""
-        exe = actualizar.RAIZ / "Postulá.exe"
-        orden = [str(exe)] if exe.exists() else [sys.executable, str(APP / "app.py")]
-        subprocess.Popen(orden, cwd=str(APP), close_fds=True)
-        self._ventana.destroy()
+        """Abre la app de nuevo (ya actualizada) y cierra esta. main() relanza app.py recién cuando
+        este navegador cerró (comparten perfil_app)."""
+        self._reiniciar = True
+        if self._navegador:
+            self._navegador.terminate()
+        self._fin.set()
+        return {"ok": True}
 
     def abrir_url(self, url):
         if str(url).startswith("https://"):
@@ -298,11 +299,7 @@ class Api:
     def _emitir(self, tipo, datos=None):
         if tipo == "fatal":
             LOG.write_text((datos or {}).get("texto", ""), encoding="utf-8")
-        try:
-            self._ventana.evaluate_js(
-                f"window.app && window.app.evento({json.dumps(tipo)}, {json.dumps(datos or {}, ensure_ascii=False)})")
-        except Exception:
-            pass
+        EVENTOS.put({"tipo": tipo, "datos": datos or {}})
 
     def _cerrar(self):
         if self._motor:
@@ -310,27 +307,100 @@ class Api:
             self._hilo.join(timeout=20)
 
 
-def identidad_windows():
-    """Que Windows muestre la app como "Postulá" (con su logo) y no como Python: con un
-    AppUserModelID propio, la barra de tareas no la agrupa con python/pythonw y usa el ícono
-    de la ventana."""
-    try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Postula.App")
-    except Exception:
+class Manejador(SimpleHTTPRequestHandler):
+    """Sirve ui/, los métodos de Api (POST /api/<método>) y los eventos (GET /events, SSE).
+    Solo atiende pedidos con Host 127.0.0.1:<puerto> (corta el DNS rebinding) y los POST tienen que
+    ser application/json (fuerza un preflight CORS que no respondemos: otra web no puede llamarlos)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(APP / "ui"), **kwargs)
+
+    def log_message(self, formato, *args):
         pass
+
+    def _local(self):
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_address[1]}"
+
+    def _responder(self, codigo, cuerpo):
+        datos = json.dumps(cuerpo, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(datos)))
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def do_GET(self):
+        if not self._local():
+            return self.send_error(403)
+        if self.path != "/events":
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            while True:
+                try:
+                    msg = EVENTOS.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")      # keepalive
+                else:
+                    self.wfile.write(f"data: {json.dumps(msg, ensure_ascii=False, default=str)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_POST(self):
+        if not self._local() or not self.headers.get("Content-Type", "").startswith("application/json"):
+            return self.send_error(403)
+        nombre = self.path[len("/api/"):] if self.path.startswith("/api/") else ""
+        metodo = getattr(self.server.api, nombre, None) if nombre and not nombre.startswith("_") else None
+        if not callable(metodo):
+            return self.send_error(404)
+        try:
+            largo = int(self.headers.get("Content-Length") or 0)
+            args = json.loads(self.rfile.read(largo) or b"{}").get("args") or []
+            self._responder(200, metodo(*args))
+        except Exception as e:
+            traceback.print_exc()
+            self._responder(500, {"ok": False, "error": str(e)})
+
+
+def servidor(api):
+    """Servidor local en un puerto libre de 127.0.0.1."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Manejador)
+    server.api = api
+    return server
 
 
 def main():
     redirigir_salida()
-    identidad_windows()
     api = Api()
-    ventana = webview.create_window(
-        "Postulá", str(APP / "ui" / "index.html"), js_api=api,
-        width=1280, height=820, min_size=(900, 600), background_color="#0e1116", maximized=True)
-    api._ventana = ventana
-    webview.start(icon=str(ICONO))   # ícono de la ventana y de la barra de tareas
-    api._cerrar()
+    server = servidor(api)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    binario = navegador.binario_linux()
+    try:
+        if binario:
+            # --user-data-dir propio: si no, con Chrome/Brave ya abierto delega en esa instancia y el
+            # proceso termina al instante (y la app se cerraría)
+            api._navegador = subprocess.Popen([binario, f"--app={url}", f"--user-data-dir={rutas.DATOS / 'perfil_app'}",
+                                               "--no-first-run", "--no-default-browser-check"])
+            api._navegador.wait()
+        else:
+            print(f"No encontré Chromium/Chrome/Brave/Edge: abro {url} en el navegador por defecto (Ctrl+C para cerrar).")
+            webbrowser.open(url)
+            api._fin.wait()
+    except KeyboardInterrupt:
+        if api._navegador:
+            api._navegador.terminate()
+    finally:
+        api._cerrar()
+        server.shutdown()
+    if api._reiniciar:
+        if api._navegador:
+            api._navegador.wait(10)
+        subprocess.Popen([sys.executable, str(APP / "app.py")], cwd=str(APP))
 
 
 if __name__ == "__main__":

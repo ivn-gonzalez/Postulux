@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
+import navegador
 import rutas
 
 PLATAFORMAS = {
@@ -711,8 +712,9 @@ def probar(plataforma, url):
     perfil = tempfile.mkdtemp(prefix="postula-probar-")
     try:
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(perfil, channel="msedge", headless=False,
-                                                       args=["--window-position=-2400,0"])
+            ctx = p.chromium.launch_persistent_context(perfil, headless=False,
+                                                       args=["--window-position=-2400,0"],
+                                                       **navegador.kwargs_playwright())
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 avisos = _contar_avisos(plataforma, page, url)

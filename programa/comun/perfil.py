@@ -2,8 +2,8 @@
 Datos personales: el nombre (para saludar en el menú) y lo que se usa para autocompletar las
 preguntas de los formularios (sueldo bruto pretendido y zona de residencia).
 
-Se guardan en datos/perfil.json ({"nombre": "...", "sueldo": N o null, "zona": "..."}). El nombre
-lo pide Setup.exe; sueldo y zona se completan desde la app ("Tus datos para los formularios"),
+Se guardan en datos/perfil.json ({"nombre": "...", "sueldo": N o null, "zona": "..."}). Nombre,
+sueldo y zona se completan desde la app (Ajustes, "Tus datos para los formularios"),
 y en una instalación nueva arrancan vacíos. Los scripts de consola también toman el sueldo de acá.
 """
 import json

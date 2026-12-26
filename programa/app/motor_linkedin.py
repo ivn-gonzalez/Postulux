@@ -41,7 +41,7 @@ RE_ENVIADO = re.compile(r"Se envió tu solicitud|Solicitud enviada|Tu solicitud 
 LEER_PAGINA_JS = """() => {
   const m = [...document.querySelectorAll('dialog[open], [role=dialog]')].find(d => /Aplicar a|Apply to|Solicitar empleo en/.test(d.innerText));
   if (!m) return null;
-  // textContent si innerText viene vacío: con la ventana de Edge oculta, innerText puede no traer el texto
+  // textContent si innerText viene vacío: con la ventana del navegador oculta, innerText puede no traer el texto
   const txt = e => (e ? (e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim() : '');
   const limpiar = t => t.replace(/\\s*\\*\\s*$/, '').replace(/(.{8,}?)\\s*\\1$/, '$1').trim();   // "Pregunta* Pregunta" -> "Pregunta"
   const campos = [], gruposVistos = new Set();
@@ -654,7 +654,7 @@ class MotorLinkedIn(MotorComputrabajo):
                 self.atender(time.time() + 0.5)
             if lote["error"] == "jobspy":
                 self.emitir("aviso", {"tipo": "error", "texto":
-                            "Falta JobSpy (python-jobspy). Reinstalá la app con Setup.exe para que lo instale."})
+                            "Falta JobSpy (python-jobspy). Reinstalá con ./postulux.sh (borrá antes la carpeta .venv)."})
             return lote["avisos"]
 
         def procesar(a):

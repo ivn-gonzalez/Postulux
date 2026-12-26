@@ -24,6 +24,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "comun"))
+import navegador  # noqa: E402
+
 BASE = Path(__file__).resolve().parent
 SALIDAS = [BASE / "filtros.json", BASE.parent / "zonajobs" / "filtros.json"]
 SITIO = "https://www.bumeran.com.ar"
@@ -45,8 +48,9 @@ def sin_tildes(t):
 
 def main():
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="msedge", headless=False,
-                                                   args=["--window-position=-2400,0"])
+        ctx = p.chromium.launch_persistent_context(tempfile.mkdtemp(), headless=False,
+                                                   args=["--window-position=-2400,0"],
+                                                   **navegador.kwargs_playwright())
         page = ctx.pages[0]
         page.goto(SITIO + "/empleos.html", wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(5000)

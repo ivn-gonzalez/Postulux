@@ -2,8 +2,9 @@
 
 Documento de referencia técnica para desarrollo con IA.
 - **Proyecto:** Postulux (fork multiplataforma / Linux de [Postulá](https://github.com) por Matichiozza).
-- **Entorno objetivo:** Linux (Arch Linux / CachyOS) manteniendo compatibilidad retroactiva con Windows.
-- **Stack:** Python 3.9+, Playwright, pywebview, python-jobspy, HTML/CSS/JS vanilla.
+- **Entorno objetivo:** solo Linux (Arch Linux / CachyOS, KDE Plasma Wayland).
+- **Principios de ingeniería:** **KISS** (Keep It Simple, Stupid) y **YAGNI** (You Aren't Gonna Need It). Cero dependencias de sistema innecesarias, cero descarga de navegadores extra.
+- **Stack:** Python 3.9+, Playwright (usando binario del sistema), librería estándar HTTP/SSE, `python-jobspy`, HTML/CSS/JS vanilla.
 
 ---
 
@@ -11,7 +12,7 @@ Documento de referencia técnica para desarrollo con IA.
 
 1. **Idioma:** Español rioplatense en UI, mensajes y comentarios de código.
 2. **Nunca postularse a avisos reales en pruebas:** Usar motores simulados, archivos locales (`file:///`) o sesiones reales en solo lectura bloqueando envíos (`ctx.route`) y escribiendo en carpetas temporales.
-3. **No romper compatibilidad con `upstream`:** Toda adaptación a Linux debe hacerse detectando el SO (`sys.platform == "win32"` vs `"linux"`), evitando eliminar lógica de Windows innecesariamente para facilitar futuros `git merge upstream-main`.
+3. **Solo Linux:** no se mantiene compatibilidad con Windows ni con `upstream` (sin ramas por SO). Los cambios de Postulá se traen a mano, no con `git merge`.
 4. **Privacidad:** La carpeta `programa/datos/` (sesiones, tokens, perfil, historial) **nunca** se sube al repositorio.
 5. **Decisiones de negocio fijas:**
    - Los descartes son exclusivamente locales (`datos/<bolsa>/descartes.json`). Nunca usar funciones web de "ocultar aviso".
@@ -20,15 +21,40 @@ Documento de referencia técnica para desarrollo con IA.
 
 ---
 
-## 2. Arquitectura y Estructura
+## 2. Arquitectura KISS / YAGNI
+
+**No se usa `pywebview` ni toolkits gráficos (`webkit2gtk`, `gtk`, `qt`)** ni se descarga Chromium vía Playwright:
+
+1. **Setup y Lanzador Único (`./postulux.sh`):**
+   - Script Bash en la raíz del proyecto que actúa como instalador y lanzador.
+   - Si no existe `.venv/`, lo crea e instala únicamente `playwright` y `python-jobspy` (sin `pywebview` y sin ejecutar `playwright install`).
+   - Ejecuta `python programa/app/app.py`.
+2. **UI Nativa vía Navegador (`--app`) + Servidor Estándar (`app/app.py`):**
+   - `app.py` levanta un `ThreadingHTTPServer` en `127.0.0.1:0` (puerto libre) usando solo la librería estándar de Python.
+   - Sirve `app/ui/`, expone los métodos de `Api` mediante `POST /api/<metodo>` y transmite eventos hacia el frontend vía Server-Sent Events (`GET /events`).
+   - Abre la UI lanzando el navegador del sistema con `--app=http://127.0.0.1:<puerto>` y `--user-data-dir=datos/perfil_app` (perfil propio: si no, con el navegador ya abierto el proceso delega y termina al instante). Al cerrar esa ventana/proceso, se detiene el servidor y se cierran los motores activos.
+   - Seguridad: solo atiende `Host: 127.0.0.1:<puerto>` y los POST exigen `Content-Type: application/json`.
+3. **API en Frontend (`app/ui/app.js`):**
+   - `api().<metodo>(...args)` es un `Proxy` que lo traduce a `fetch('/api/<metodo>')`; un `EventSource('/events')` reenvía los eventos a `window.app.evento(...)`.
+   - Exportar descarga un Blob; importar usa `<input type="file">` y manda el texto a `api().importar(texto)`.
+4. **Reutilización del Navegador del Sistema (`comun/navegador.py`):**
+   - Detecta con `shutil.which` el ejecutable disponible (`google-chrome-stable`, `chromium`, `brave`, `microsoft-edge-stable`) y pasa `executable_path=<ruta>` a `launch_persistent_context`.
+5. **Ventanas de Scraping (`app/ventana_edge.py`):**
+   - Se esconden solo por CDP (`Browser.setWindowBounds` con `left: -2400` y `windowState: "minimized"`). En Wayland nativo la posición se ignora; el minimizado funciona.
+6. **Actualizaciones (`comun/actualizar.py`):** `git fetch` + `git pull --ff-only` desde `ivn-gonzalez/Postulux`; sin `.git`, ZIP con `urllib` copiado encima sin `datos/` ni `.venv/`.
+
+---
+
+## 3. Estructura de Archivos
 
 ```text
 Postulux/
+├─ postulux.sh               Setup + lanzador único
 └─ programa/
    ├─ CONTEXTO.md            Este documento
-   ├─ app/                   app.py (API pywebview), recorrido.py, motor_*.py, ventana_edge.py, recursos/, ui/
+   ├─ app/                   app.py (API + servidor HTTP/SSE), recorrido.py, motor_*.py, ventana_edge.py, recursos/, ui/
    ├─ bolsas/<bolsa>/        postulador.py (lógica/API de cada sitio), filtros.json, actualizar_filtros.py
-   ├─ comun/                 rutas, busquedas, descartes, perfil, cuenta, fechas, datos_usuario, sueldo_neto, actualizar
+   ├─ comun/                 rutas, navegador, busquedas, descartes, perfil, cuenta, fechas, datos_usuario, sueldo_neto, actualizar
    └─ datos/                 Datos personales (ignorado en git): perfil.json y <bolsa>/{config,cuenta,descartes,historial}.json + perfil_edge/
 ```
 
@@ -36,21 +62,6 @@ Postulux/
 - **Recorrido (`app/recorrido.py`):** Lee búsquedas activas y clasifica avisos en *Sin preguntas* y *Con preguntas* (en LinkedIn: *Sin revisar*). **No postula solo** salvo que el usuario active el interruptor `Auto` (`A`), que avanza con pausas aleatorias.
 - **Sincronización inicial:** Al iniciar cada motor lee las postulaciones previas de la cuenta (`ya_postulado`) para no duplicar envíos ni republicaciones (`es_repetido`: misma empresa + código `Ref.` o similitud Jaccard ≥ 0.85 en palabras del título).
 - **Precarga de formularios (`comun/perfil.py` & `sueldo_neto.py`):** Autocompleta preguntas abiertas de zona y salario (detecta si pide bruto o neto/en mano, calculando aportes SIPA 17% + Ganancias 4ta categoría a 13 sueldos).
-
----
-
-## 3. Adaptaciones Específicas para Linux (CachyOS / Arch)
-
-1. **Gestión de Ventanas (`app/ventana_edge.py`):**
-   - `ctypes.windll.user32` (`ShowWindow`) es exclusivo de Windows. En Linux delegar el ocultamiento/minimización en CDP (`Browser.setWindowBounds` con `left: -2400` o `windowState: "minimized"`).
-2. **Ventana Principal (`app/app.py`):**
-   - Proteger `SetCurrentProcessExplicitAppUserModelID` bajo `sys.platform == "win32"`.
-   - Usar `app/recursos/logo.png` como ícono en Linux (`logo.ico` solo en Windows).
-   - El reinicio de la app debe usar `[sys.executable, str(APP / "app.py")]` en lugar de `Postulá.exe`.
-3. **Navegador (`launch_persistent_context`):**
-   - En Linux reemplazar `channel="msedge"` por detección automática del binario instalado (`chromium`, `google-chrome-stable`, `brave`, `microsoft-edge-stable`) o el Chromium integrado de Playwright.
-4. **Actualizador (`comun/actualizar.py`):**
-   - Reemplazar la dependencia de `powershell.exe` y `Setup.exe` por verificación/actualización vía Git o descarga estándar en Python.
 
 ---
 

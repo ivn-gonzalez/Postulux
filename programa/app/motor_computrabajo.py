@@ -29,6 +29,7 @@ import recorrido  # noqa: E402
 import ventana_edge  # noqa: E402
 import cuenta as cuentas_bolsa  # noqa: E402  (alias: "cuenta" es el contador del recorrido)
 import fechas  # noqa: E402
+import navegador  # noqa: E402
 
 
 def cargar_postulador(carpeta):
@@ -102,7 +103,6 @@ class MotorComputrabajo:
     def atender(self, hasta=None):
         """Ejecuta los comandos de la interfaz que haya. Si se pasa `hasta` (time.time()),
         sigue atendiendo hasta ese momento (sirve de pausa entre postulaciones)."""
-        ventana_edge.repasar(self)      # si se abrió alguna ventana de Edge nueva, se oculta
         while True:
             if self.cancelado:
                 raise Cancelado()
@@ -481,8 +481,8 @@ class MotorComputrabajo:
                 # Edge nace fuera de la pantalla (headless no sirve: Computrabajo lo bloquea con 403)
                 # y se minimiza enseguida; solo se muestra si hay que iniciar sesión.
                 self.ctx = p.chromium.launch_persistent_context(
-                    str(self.perfil_dir), channel="msedge", headless=False, viewport={"width": 1200, "height": 800},
-                    args=["--window-position=-2400,0"])
+                    str(self.perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
+                    args=["--window-position=-2400,0"], **navegador.kwargs_playwright())
                 try:
                     self._correr()
                 finally:

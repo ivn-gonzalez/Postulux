@@ -12,6 +12,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "comun"))
+import navegador  # noqa: E402
+
 sys.dont_write_bytecode = True
 SITIO = "https://www.empleosit.com.ar"
 DESTINO = Path(__file__).resolve().parent / "filtros.json"
@@ -19,8 +22,9 @@ DESTINO = Path(__file__).resolve().parent / "filtros.json"
 
 def main():
     with sync_playwright() as p, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as perfil:
-        ctx = p.chromium.launch_persistent_context(perfil, channel="msedge", headless=False,
-                                                   args=["--window-position=-2400,0"])
+        ctx = p.chromium.launch_persistent_context(perfil, headless=False,
+                                                   args=["--window-position=-2400,0"],
+                                                   **navegador.kwargs_playwright())
         page = ctx.pages[0]
         page.set_default_timeout(90000)
         page.goto(SITIO + "/find-jobs/", wait_until="domcontentloaded")

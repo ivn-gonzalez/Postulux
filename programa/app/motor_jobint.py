@@ -31,6 +31,7 @@ import recorrido  # noqa: E402
 import ventana_edge  # noqa: E402
 import cuenta as cuentas_bolsa  # noqa: E402  (alias: "cuenta" es el contador del recorrido)
 import fechas  # noqa: E402
+import navegador  # noqa: E402
 from motor_computrabajo import Cancelado, cargar_postulador, pc as _ct  # noqa: E402  (repetidos: misma lógica)
 
 ESTADOS_POSTULADO = ("postulado", "ya_postulado", "postulado_sin_respuestas")
@@ -107,7 +108,6 @@ class MotorJobint:
         self.comandos.put((nombre, datos or {}))
 
     def atender(self, hasta=None):
-        ventana_edge.repasar(self)      # si se abrió alguna ventana de Edge nueva, se oculta
         while True:
             if self.cancelado:
                 raise Cancelado()
@@ -470,8 +470,8 @@ class MotorJobint:
         try:
             with sync_playwright() as p:
                 self.ctx = p.chromium.launch_persistent_context(
-                    str(self.mod.PERFIL_DIR), channel="msedge", headless=False, viewport={"width": 1200, "height": 800},
-                    args=["--window-position=-2400,0"])
+                    str(self.mod.PERFIL_DIR), headless=False, viewport={"width": 1200, "height": 800},
+                    args=["--window-position=-2400,0"], **navegador.kwargs_playwright())
                 try:
                     self._correr()
                 finally:

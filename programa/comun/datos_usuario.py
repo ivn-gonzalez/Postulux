@@ -98,13 +98,13 @@ def sumar_busquedas(por_plataforma):
 
 
 # Lo que NO se borra al empezar de cero: no son datos del usuario sino de la instalación.
-CONSERVAR = {"python.txt"}            # qué Python abre la app (lo escribe Setup.exe)
+CONSERVAR = {"perfil_app"}            # perfil del navegador de la ventana de la app (está abierto)
 CONSERVAR_REGISTROS = {"app.log"}     # lo tiene abierto la app mientras corre
 
 
 def borrar_todo():
     """"Empezar de cero": borra perfil.json (nombre, sueldo, zona) y, de cada bolsa, config.json
-    (búsquedas), historial.json, descartes.json y la sesión de Edge (perfil_edge/). También los
+    (búsquedas), historial.json, descartes.json y la sesión del navegador (perfil_edge/). También los
     registros viejos. Devuelve {"ok", "borrados": [...], "fallaron": [...]}."""
     borrados, fallaron = [], []
     if not rutas.DATOS.exists():

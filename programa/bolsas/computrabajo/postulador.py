@@ -37,6 +37,7 @@ BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE.parent.parent / "comun"))   # módulos compartidos
 sys.dont_write_bytecode = True
 import descartes  # noqa: E402
+import navegador  # noqa: E402
 import perfil  # noqa: E402
 import rutas  # noqa: E402
 
@@ -181,7 +182,7 @@ class Computrabajo:
         if self.en_area_candidato():
             print("✅ Ya hay una sesión iniciada.")
             return
-        print("👉 Iniciá sesión en la ventana de Edge que se abrió. Espero...")
+        print("👉 Iniciá sesión en la ventana del navegador que se abrió. Espero...")
         while not self.en_area_candidato():
             # wait_for_timeout (y no time.sleep): así Playwright actualiza page.url mientras esperamos
             self.page.wait_for_timeout(2000)
@@ -380,7 +381,7 @@ def completar_formulario(preguntas, salario):
 
 
 def minimizar_ventana(page):
-    """Minimiza la ventana de Edge (el script sigue funcionando con la ventana minimizada)."""
+    """Minimiza la ventana del navegador (el script sigue funcionando con la ventana minimizada)."""
     try:
         cdp = page.context.new_cdp_session(page)
         wid = cdp.send("Browser.getWindowForTarget")["windowId"]
@@ -393,23 +394,6 @@ def esperar_enter():
     try:
         input("\nPresioná Enter para cerrar...")
     except (EOFError, KeyboardInterrupt):
-        pass
-
-
-def desactivar_modo_seleccion():
-    """En Windows, un clic dentro de la consola activa el "modo selección" (QuickEdit), que congela
-    el script hasta apretar Esc. Lo desactivamos para que un clic no lo pause."""
-    if sys.platform != "win32":
-        return
-    try:
-        import ctypes
-        k32 = ctypes.windll.kernel32
-        h = k32.GetStdHandle(-10)  # STD_INPUT_HANDLE
-        modo = ctypes.c_uint32()
-        if k32.GetConsoleMode(h, ctypes.byref(modo)):
-            # quitar ENABLE_QUICK_EDIT_MODE (0x40); ENABLE_EXTENDED_FLAGS (0x80) es necesario para que aplique
-            k32.SetConsoleMode(h, (modo.value & ~0x40) | 0x80)
-    except Exception:
         pass
 
 
@@ -454,14 +438,15 @@ def main():
 
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            str(PERFIL_DIR), channel="msedge", headless=False, viewport={"width": 1200, "height": 800})
+            str(PERFIL_DIR), headless=False, viewport={"width": 1200, "height": 800},
+            **navegador.kwargs_playwright())
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         ct = Computrabajo(page)
 
         ct.asegurar_login()
         desc = descartes.iniciar("computrabajo", ct.mail(), CONFIG_FILE, historial)
         minimizar_ventana(page)
-        print("   (Minimicé la ventana de Edge: dejala abierta, no la cierres.)")
+        print("   (Minimicé la ventana del navegador: dejala abierta, no la cierres.)")
 
         import busquedas   # en comun/ (ya está en sys.path)
         avisos, vistos = [], set()
@@ -613,7 +598,6 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
-    desactivar_modo_seleccion()
     try:
         main()
     except KeyboardInterrupt:

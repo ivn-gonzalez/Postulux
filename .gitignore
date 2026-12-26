@@ -1,8 +1,8 @@
-# Datos del usuario: sesiones de Edge (cookies), historial, descartes, perfil, registros. NUNCA al repo.
+# Datos del usuario: sesiones del navegador (cookies), historial, descartes, perfil, registros. NUNCA al repo.
 programa/datos/
 
-# Generado por Setup.exe al instalar
-/Postulá.exe
+# Entorno de Python (lo crea postulux.sh)
+.venv/
 
 # Python
 __pycache__/
@@ -10,5 +10,3 @@ __pycache__/
 
 # Varios
 *.log
-Thumbs.db
-desktop.ini

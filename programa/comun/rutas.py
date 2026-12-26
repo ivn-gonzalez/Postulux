@@ -7,10 +7,9 @@ Dónde está cada cosa. El código y los datos del usuario van separados:
     ├─ comun/        módulos compartidos (este, busquedas, descartes, perfil, sueldo_neto)
     ├─ datos/        TODO lo personal (un solo usuario): perfil.json (nombre, sueldo, zona),
     │                <bolsa>/{config.json, historial.json, descartes.json, perfil_edge/},
-    │                python.txt y registros/ (logs)
-    └─ instalador/   fuentes de Setup.exe y Postulá.exe
+    │                perfil_app/ (ventana de la app) y registros/ (logs)
 
-Para empezar de cero con otra cuenta alcanza con borrar datos/ (o usar la opción de Setup.exe).
+Para empezar de cero con otra cuenta alcanza con borrar datos/ (o usar Ajustes > Empezar de cero).
 """
 from pathlib import Path
 

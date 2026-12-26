@@ -24,6 +24,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "comun"))
+import navegador  # noqa: E402
+
 BASE = Path(__file__).resolve().parent
 SALIDA = BASE / "filtros.json"
 SITIO = "https://ar.computrabajo.com"
@@ -59,7 +62,8 @@ def nombre_ciudad(c, prov):
 def main():
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            tempfile.mkdtemp(), channel="msedge", headless=False, args=["--window-position=-2400,0"])
+            tempfile.mkdtemp(), headless=False, args=["--window-position=-2400,0"],
+            **navegador.kwargs_playwright())
         page = ctx.pages[0]
 
         ir(page, SITIO + "/empleos-por-categoria/")
