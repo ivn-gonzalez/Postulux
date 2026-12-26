@@ -295,7 +295,7 @@ class MotorEmpleosIT(MotorComputrabajo):
         self.historial = eit.cargar_json(eit.HISTORIAL_FILE, {})
         page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.ctx.set_default_timeout(90000)            # el sitio a veces tarda mucho
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
 
         # 1) login: sin sesión, /my-account/ redirige al login
         self.estado("Verificando la sesión...")
@@ -304,7 +304,7 @@ class MotorEmpleosIT(MotorComputrabajo):
         except Exception as e:
             if "/login" not in page.url:
                 raise e
-        if self.solo_cuenta:
+        if self.solo_cuenta or not eit.EmpleosIT(page).logueado():
             def probar():
                 try:
                     self.ir(page, eit.SITIO + "/my-account/")
@@ -312,15 +312,6 @@ class MotorEmpleosIT(MotorComputrabajo):
                     pass
                 return self.logueado_en_alguna()
             page = navegador.vincular(self, eit.SITIO + "/login/", ["empleosit.com.ar"], probar)
-        elif not eit.EmpleosIT(page).logueado():
-            self.emitir("login", {})
-            self.ventana(page, mostrar=True)
-            while not self.logueado_en_alguna():
-                self.atender()
-                self.esperar_navegador(1.5)
-            page = self.logueado_en_alguna()
-            self.ventana(page, mostrar=False)
-            self.emitir("login_ok", {})
         sitio = eit.EmpleosIT(page)
 
         # 2) cuenta, descartes y postulaciones
@@ -337,7 +328,7 @@ class MotorEmpleosIT(MotorComputrabajo):
         self.ir(self.pag_consulta, eit.SITIO + "/find-jobs/")   # las consultas fetch() salen de acá
         self.sincronizar_postulaciones()
         page.bring_to_front()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
 
         # 3) búsquedas (el recorrido clasifica; postulan vos o Auto)
         urls = busquedas.lista(self.cfg)

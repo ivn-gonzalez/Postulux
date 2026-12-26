@@ -594,7 +594,7 @@ class MotorLinkedIn(MotorComputrabajo):
         if not self.solo_cuenta:
             self._buscar_en_fondo(busquedas.lista(self.cfg))      # arranca ya, mientras se verifica la sesión
         page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
 
         # 1) login
         self.estado("Verificando la sesión...")
@@ -603,7 +603,7 @@ class MotorLinkedIn(MotorComputrabajo):
         except Exception:
             pass
         page.wait_for_timeout(2000)
-        if self.solo_cuenta:
+        if self.solo_cuenta or not self.logueado():
             def probar():
                 try:
                     self.ir(page, li.SITIO + "/feed/")
@@ -612,20 +612,6 @@ class MotorLinkedIn(MotorComputrabajo):
                 page.wait_for_timeout(1500)
                 return self.logueado()
             navegador.vincular(self, li.SITIO + "/login", ["linkedin.com"], probar)
-        elif not self.logueado():
-            self.emitir("login", {})
-            self.ventana(page, mostrar=True)
-            if "/login" not in page.url and "/checkpoint" not in page.url:
-                try:
-                    self.ir(page, li.SITIO + "/login")
-                except Exception:
-                    pass
-            while not self.logueado():
-                self.atender()
-                self.esperar_navegador(1.5)
-            page.wait_for_timeout(2000)
-            self.ventana(page, mostrar=False)
-            self.emitir("login_ok", {})
 
         # 2) cuenta, descartes y postulaciones
         self.estado("Leyendo tu cuenta...")
@@ -643,7 +629,7 @@ class MotorLinkedIn(MotorComputrabajo):
         self.pag_consulta = self.ctx.new_page()
         self.pag_form = self.ctx.new_page()
         page.bring_to_front()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
 
         # 3) búsquedas: JobSpy (sin sesión, solo Solicitud sencilla; ya están corriendo de fondo); todos
         #    quedan "Sin revisar"

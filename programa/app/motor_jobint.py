@@ -454,9 +454,8 @@ class MotorJobint:
         except Exception:
             time.sleep(seg)
 
-    def ventana(self, page, mostrar):
-        """Muestra Edge (para iniciar sesión) o lo oculta del todo: ni en pantalla ni en la barra de tareas."""
-        ventana_edge.ventana(self, page, mostrar)
+    def esconder(self, page):
+        ventana_edge.esconder(self, page)
 
     def pagina_viva(self):
         """La pestaña de la bolsa (si el login abrió otras, se usa la que quedó en el sitio)."""
@@ -496,13 +495,13 @@ class MotorJobint:
         self.cfg = self.cargar_config()
         self.historial = self.mod.cargar_json(self.mod.HISTORIAL_FILE, {})
         page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
         self.cli = self.Cliente(page)
 
         # 1) login (Cloudflare: todo pasa dentro de este Edge)
         self.estado("Verificando la sesión...")
         self.ir(page, self.sitio + "/")
-        if self.solo_cuenta:
+        if self.solo_cuenta or not self.cli.logueado():
             def probar():
                 pag = self.pagina_viva()
                 try:
@@ -512,22 +511,6 @@ class MotorJobint:
                 self.cli.page = pag
                 return self.cli.logueado() and pag
             page = navegador.vincular(self, self.sitio + "/login", [self.sitio.split("www.")[-1]], probar)
-        elif not self.cli.logueado():
-            self.emitir("login", {})
-            self.ventana(page, mostrar=True)
-            try:
-                self.ir(page, self.sitio + "/login")
-            except Exception:
-                pass
-            while True:
-                self.atender()
-                self.esperar_navegador(1.5)
-                page = self.pagina_viva()
-                self.cli.page = page
-                if self.cli.logueado():
-                    break
-            self.ventana(page, mostrar=False)
-            self.emitir("login_ok", {})
 
         # 2) cuenta y descartes
         self.estado("Leyendo tu cuenta...")

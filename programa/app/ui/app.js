@@ -1957,7 +1957,8 @@ const handlers = {
     const s = el('div', 'cargando');
     s.append(el('div', 'spinner'), el('span', null, 'Esperando que inicies sesión…'));
     velo(`Iniciá sesión en ${E.plataforma}`,
-         'Se abrió una ventana del navegador con la página de login. Cuando entres, la app sigue sola. (Esc para volver al menú)', s, 'login');
+         'Iniciá sesión en tu Chrome. La app detecta la sesión sola (puede tardar hasta 30 s). (Esc para volver al menú)',
+         s, 'login');
   },
   login_ok() { cerrarVelo(); },
 

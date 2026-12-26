@@ -462,9 +462,8 @@ class MotorComputrabajo:
         print(f"[login] confirmación: {ct.page.url}")
         return ct.en_area_candidato()
 
-    def ventana(self, page, mostrar):
-        """Muestra Edge (para iniciar sesión) o lo oculta del todo: ni en pantalla ni en la barra de tareas."""
-        ventana_edge.ventana(self, page, mostrar)
+    def esconder(self, page):
+        ventana_edge.esconder(self, page)
 
     @staticmethod
     def es_pagina_de_login(url):
@@ -479,7 +478,7 @@ class MotorComputrabajo:
         try:
             with sync_playwright() as p:
                 # Edge nace fuera de la pantalla (headless no sirve: Computrabajo lo bloquea con 403)
-                # y se minimiza enseguida; solo se muestra si hay que iniciar sesión.
+                # y se minimiza enseguida.
                 self.ctx = p.chromium.launch_persistent_context(
                     str(self.perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
                     **navegador.kwargs_playwright(["--window-position=-2400,0"]))
@@ -507,13 +506,13 @@ class MotorComputrabajo:
         self.cfg = self.cargar_config()
         self.historial = pc.cargar_json(pc.HISTORIAL_FILE, {})
         page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
         ct = pc.Computrabajo(page)
 
         # 1) login
         self.estado("Verificando la sesión...")
         self.ir(page, pc.CANDIDATO + "/candidate/home")
-        if self.solo_cuenta:
+        if self.solo_cuenta or not ct.en_area_candidato():
             def probar():
                 try:
                     self.ir(ct.page, pc.CANDIDATO + "/candidate/home")
@@ -522,15 +521,6 @@ class MotorComputrabajo:
                 return self.logueado(ct)
             navegador.vincular(self, pc.CANDIDATO + "/candidate/home", ["computrabajo.com"], probar)
             page = ct.page
-        elif not ct.en_area_candidato():
-            self.emitir("login", {})
-            self.ventana(page, mostrar=True)
-            while not self.logueado(ct):
-                self.atender()
-                self.esperar_navegador(1.5)
-            page = ct.page          # la pestaña donde quedó la sesión
-            self.ventana(page, mostrar=False)
-            self.emitir("login_ok", {})
 
         # 2) descartes (datos/computrabajo/descartes.json; hay un solo usuario). El mail de la
         #    cuenta solo se muestra en la cabecera, para saber con qué cuenta entraste.
@@ -550,7 +540,7 @@ class MotorComputrabajo:
         self.ir(self.pag_consulta, pc.SITIO + "/")
         self.pag_form = self.ctx.new_page()
         page.bring_to_front()
-        self.ventana(page, mostrar=False)
+        self.esconder(page)
 
         # 3) búsquedas: una activa a la vez (ver recorrido.py; desde la interfaz se puede cambiar).
         #    En cada aviso:
