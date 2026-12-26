@@ -20,6 +20,7 @@ from datetime import datetime
 from playwright.sync_api import sync_playwright  # noqa: F401  (lo usa MotorComputrabajo.correr)
 
 import busquedas
+import navegador
 import descartes
 import fechas
 import perfil
@@ -603,8 +604,15 @@ class MotorLinkedIn(MotorComputrabajo):
             pass
         page.wait_for_timeout(2000)
         if self.solo_cuenta:
-            self.ventana(page, mostrar=True)
-        if not self.logueado():
+            def probar():
+                try:
+                    self.ir(page, li.SITIO + "/feed/")
+                except Exception:
+                    pass
+                page.wait_for_timeout(1500)
+                return self.logueado()
+            navegador.vincular(self, li.SITIO + "/login", ["linkedin.com"], probar)
+        elif not self.logueado():
             self.emitir("login", {})
             self.ventana(page, mostrar=True)
             if "/login" not in page.url and "/checkpoint" not in page.url:

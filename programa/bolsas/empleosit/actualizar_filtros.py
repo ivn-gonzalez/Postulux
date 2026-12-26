@@ -23,8 +23,7 @@ DESTINO = Path(__file__).resolve().parent / "filtros.json"
 def main():
     with sync_playwright() as p, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as perfil:
         ctx = p.chromium.launch_persistent_context(perfil, headless=False,
-                                                   args=["--window-position=-2400,0"],
-                                                   **navegador.kwargs_playwright())
+                                                   **navegador.kwargs_playwright(["--window-position=-2400,0"]))
         page = ctx.pages[0]
         page.set_default_timeout(90000)
         page.goto(SITIO + "/find-jobs/", wait_until="domcontentloaded")

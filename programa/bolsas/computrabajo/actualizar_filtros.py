@@ -62,8 +62,8 @@ def nombre_ciudad(c, prov):
 def main():
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            tempfile.mkdtemp(), headless=False, args=["--window-position=-2400,0"],
-            **navegador.kwargs_playwright())
+            tempfile.mkdtemp(), headless=False,
+            **navegador.kwargs_playwright(["--window-position=-2400,0"]))
         page = ctx.pages[0]
 
         ir(page, SITIO + "/empleos-por-categoria/")

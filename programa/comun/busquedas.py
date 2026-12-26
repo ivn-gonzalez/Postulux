@@ -713,8 +713,7 @@ def probar(plataforma, url):
     try:
         with sync_playwright() as p:
             ctx = p.chromium.launch_persistent_context(perfil, headless=False,
-                                                       args=["--window-position=-2400,0"],
-                                                       **navegador.kwargs_playwright())
+                                                       **navegador.kwargs_playwright(["--window-position=-2400,0"]))
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 avisos = _contar_avisos(plataforma, page, url)

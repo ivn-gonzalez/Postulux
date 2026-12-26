@@ -90,6 +90,7 @@ class MotorJobint:
         self.solo_cuenta = solo_cuenta   # True: solo vincular la cuenta (iniciar sesión y anotar el mail)
         self.mod = cargar_postulador(self.plataforma)
         self.sitio = self.mod.SITIO
+        self.perfil_dir = self.mod.PERFIL_DIR
         self.Cliente = getattr(self.mod, "Bumeran", None) or self.mod.Portal
         self.portal_propio = getattr(self.mod, "PORTAL_PROPIO", self.plataforma)
         self.comandos = queue.Queue()
@@ -470,8 +471,8 @@ class MotorJobint:
         try:
             with sync_playwright() as p:
                 self.ctx = p.chromium.launch_persistent_context(
-                    str(self.mod.PERFIL_DIR), headless=False, viewport={"width": 1200, "height": 800},
-                    args=["--window-position=-2400,0"], **navegador.kwargs_playwright())
+                    str(self.perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
+                    **navegador.kwargs_playwright(["--window-position=-2400,0"]))
                 try:
                     self._correr()
                 finally:
@@ -481,12 +482,13 @@ class MotorJobint:
                         pass
         except Cancelado:
             pass
-        except Exception:
+        except Exception as e:
             if not self.cancelado:
                 if self.solo_cuenta:
                     print(traceback.format_exc())
                     self.emitir("cuenta_error", {"plataforma": self.plataforma,
-                                "texto": "No se pudo completar el inicio de sesión. Probá de nuevo."})
+                                "texto": str(e) if isinstance(e, RuntimeError) else
+                                "No se pudo completar el inicio de sesión. Probá de nuevo."})
                 else:
                     self.emitir("fatal", {"texto": traceback.format_exc()})
 
@@ -501,8 +503,16 @@ class MotorJobint:
         self.estado("Verificando la sesión...")
         self.ir(page, self.sitio + "/")
         if self.solo_cuenta:
-            self.ventana(page, mostrar=True)
-        if not self.cli.logueado():
+            def probar():
+                pag = self.pagina_viva()
+                try:
+                    self.ir(pag, self.sitio + "/")
+                except Exception:
+                    pass
+                self.cli.page = pag
+                return self.cli.logueado() and pag
+            page = navegador.vincular(self, self.sitio + "/login", [self.sitio.split("www.")[-1]], probar)
+        elif not self.cli.logueado():
             self.emitir("login", {})
             self.ventana(page, mostrar=True)
             try:

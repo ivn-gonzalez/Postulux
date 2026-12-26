@@ -14,6 +14,7 @@ from datetime import datetime
 from playwright.sync_api import sync_playwright  # noqa: F401  (lo usa MotorComputrabajo.correr)
 
 import busquedas
+import navegador
 import descartes
 import fechas
 import perfil
@@ -304,8 +305,14 @@ class MotorEmpleosIT(MotorComputrabajo):
             if "/login" not in page.url:
                 raise e
         if self.solo_cuenta:
-            self.ventana(page, mostrar=True)
-        if not eit.EmpleosIT(page).logueado():
+            def probar():
+                try:
+                    self.ir(page, eit.SITIO + "/my-account/")
+                except Exception:
+                    pass
+                return self.logueado_en_alguna()
+            page = navegador.vincular(self, eit.SITIO + "/login/", ["empleosit.com.ar"], probar)
+        elif not eit.EmpleosIT(page).logueado():
             self.emitir("login", {})
             self.ventana(page, mostrar=True)
             while not self.logueado_en_alguna():

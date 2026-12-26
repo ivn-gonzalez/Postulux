@@ -49,8 +49,7 @@ def sin_tildes(t):
 def main():
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(tempfile.mkdtemp(), headless=False,
-                                                   args=["--window-position=-2400,0"],
-                                                   **navegador.kwargs_playwright())
+                                                   **navegador.kwargs_playwright(["--window-position=-2400,0"]))
         page = ctx.pages[0]
         page.goto(SITIO + "/empleos.html", wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(5000)

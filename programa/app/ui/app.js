@@ -198,7 +198,7 @@ function pintarInicio() {
   empezar.textContent = `Empezar en ${p.nombre}`;
   const cu = cuentas[p.id];
   empezar.disabled = !(cu && cu.vinculada) || !!vinculando || faltanDatos().length > 0;
-  if (vinculando) nota.textContent = 'Iniciá sesión en la ventana del navegador que se abrió.';
+  if (vinculando) nota.textContent = 'Iniciá sesión en tu Chrome: la app detecta la sesión sola (puede tardar hasta 30 s).';
   else if (cu && !cu.vinculada) nota.textContent = `Para empezar, vinculá tu cuenta de ${p.nombre} con el botón de la izquierda.`;
   pintarCuenta();
 }
@@ -252,7 +252,7 @@ function llenarMenuCuenta() {
   const acciones = el('div', 'acciones');
   if (vinculando === p.id) {
     m.append(estado('espera', 'Esperando que inicies sesión…'),
-             el('p', null, `Se abrió una ventana del navegador con ${p.nombre}. Entrá con tu cuenta: cuando termines, se cierra sola.`));
+             el('p', null, `Se abrió ${p.nombre} en tu Chrome. Iniciá sesión ahí: la app detecta la sesión sola (puede tardar hasta 30 s).`));
     acciones.append(acc('Cancelar', '', cancelarVincular));
   } else if (vinculando) {
     m.append(el('p', null, 'Ya hay un inicio de sesión abierto en otra bolsa. Terminalo o cancelalo primero.'));

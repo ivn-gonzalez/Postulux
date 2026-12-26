@@ -482,7 +482,7 @@ class MotorComputrabajo:
                 # y se minimiza enseguida; solo se muestra si hay que iniciar sesión.
                 self.ctx = p.chromium.launch_persistent_context(
                     str(self.perfil_dir), headless=False, viewport={"width": 1200, "height": 800},
-                    args=["--window-position=-2400,0"], **navegador.kwargs_playwright())
+                    **navegador.kwargs_playwright(["--window-position=-2400,0"]))
                 try:
                     self._correr()
                 finally:
@@ -492,13 +492,14 @@ class MotorComputrabajo:
                         pass
         except Cancelado:
             pass
-        except Exception:
+        except Exception as e:
             # si ya se pidió volver al menú, lo que falle mientras se cierra no importa
             if not self.cancelado:
                 if self.solo_cuenta:
                     print(traceback.format_exc())
                     self.emitir("cuenta_error", {"plataforma": self.plataforma,
-                                "texto": "No se pudo completar el inicio de sesión. Probá de nuevo."})
+                                "texto": str(e) if isinstance(e, RuntimeError) else
+                                "No se pudo completar el inicio de sesión. Probá de nuevo."})
                 else:
                     self.emitir("fatal", {"texto": traceback.format_exc()})
 
@@ -513,8 +514,15 @@ class MotorComputrabajo:
         self.estado("Verificando la sesión...")
         self.ir(page, pc.CANDIDATO + "/candidate/home")
         if self.solo_cuenta:
-            self.ventana(page, mostrar=True)
-        if not ct.en_area_candidato():
+            def probar():
+                try:
+                    self.ir(ct.page, pc.CANDIDATO + "/candidate/home")
+                except Exception:
+                    pass
+                return self.logueado(ct)
+            navegador.vincular(self, pc.CANDIDATO + "/candidate/home", ["computrabajo.com"], probar)
+            page = ct.page
+        elif not ct.en_area_candidato():
             self.emitir("login", {})
             self.ventana(page, mostrar=True)
             while not self.logueado(ct):
